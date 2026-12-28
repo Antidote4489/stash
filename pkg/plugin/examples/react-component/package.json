@@ -14,7 +14,7 @@
   "devDependencies": {
     "@types/react": "^18.2.31",
     "@types/react-dom": "^18.2.14",
-    "cpx": "^1.5.0",
+    "cpx2": "^9.1.1",
     "sass": "^1.69.4",
     "typescript": "^5.2.2"
   }
