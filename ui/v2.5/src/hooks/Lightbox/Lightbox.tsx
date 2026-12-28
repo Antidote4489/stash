@@ -205,8 +205,12 @@ export const LightboxComponent: React.FC<IProps> = ({
   // returns the zoom that was actually applied
   function updateZoom(v: number) {
     let newZoom = Math.max(v, MIN_ZOOM);
-    // "snap to 1" effect: if new zoom is close to 1, set to 1
-    if (Math.abs(newZoom - 1) < ZOOM_NONE_EPSILON) newZoom = 1;
+    // "snap to 1" effect: if new zoom is close to 1, set to 1. Only when moving
+    // towards 1, otherwise small steps could never leave it.
+    const distance = Math.abs(newZoom - 1);
+    if (distance < ZOOM_NONE_EPSILON && distance < Math.abs(zoom - 1)) {
+      newZoom = 1;
+    }
     setZoom(newZoom);
     return newZoom;
   }
@@ -1066,6 +1070,7 @@ export const LightboxComponent: React.FC<IProps> = ({
                     firstScroll={firstScroll}
                     inScrollGroup={inScrollGroup}
                     current={i === currentIndex}
+                    allowNavigation={!!allowNavigation}
                     alignBottom={movingLeft}
                     setZoom={updateZoom}
                     debouncedScrollReset={debouncedScrollReset}

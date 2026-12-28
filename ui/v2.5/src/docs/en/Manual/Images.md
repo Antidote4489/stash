@@ -36,3 +36,14 @@ You can do this as you scan for the new clip file by activating **Generate previ
 Images can be sorted by **Performer Age**. This sorts by how old the image's performer(s) were on the image's own date: ascending order uses the youngest performer, descending order uses the oldest.
 
 Because the age is calculated from the image's date, this sort only works for images that have a date set (and performers with a birthdate). Images with no date, or with no performers, have no age to compare and are always sorted last regardless of direction. If your images appear unsorted when using this option, check that they have a date set.
+
+## Lightbox mouse and touch controls
+
+| Action | Mouse/touchpad | Touch |
+|--------|----------------|-------|
+| Zoom in one level, or back out | Click | |
+| Zoom to the highest level, or back to the start | Double click | Double tap |
+| Zoom freely | Pinch, or scroll in the **Zoom** scroll mode | Pinch, or tap and then drag up or down |
+| Move the image | Drag | Drag |
+| Previous/next image | Arrows, or the area beside the image | Swipe |
+| Close | Click the background | Tap the background |
