@@ -414,6 +414,14 @@ export const SettingsConfigurationPanel: React.FC = () => {
           onChange={(v) => saveGeneral({ transcodeHardwareAcceleration: v })}
         />
 
+        <BooleanSetting
+          id="disable-live-video-transcoding"
+          headingID="config.general.disable_live_video_transcoding_head"
+          subHeadingID="config.general.disable_live_video_transcoding_desc"
+          checked={general.disableLiveVideoTranscoding ?? false}
+          onChange={(v) => saveGeneral({ disableLiveVideoTranscoding: v })}
+        />
+
         <StringListSetting
           advanced
           id="transcode-input-args"

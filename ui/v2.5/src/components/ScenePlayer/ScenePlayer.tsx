@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useIntl } from "react-intl";
 import videojs from "video.js";
 import type VideoJsPlayer from "video.js/dist/types/player";
 import useScript from "src/hooks/useScript";
@@ -244,6 +245,7 @@ export const ScenePlayer: React.FC<IScenePlayerProps> = PatchComponent(
     onNext,
     onPrevious,
   }) => {
+    const intl = useIntl();
     const { configuration } = useConfigurationContext();
     const interfaceConfig = configuration?.interface;
     const uiConfig = configuration?.ui;
@@ -587,6 +589,22 @@ export const ScenePlayer: React.FC<IScenePlayerProps> = PatchComponent(
         clearTimeout(playingTimer.current);
       };
     }, [getPlayer, interactiveClient, scene]);
+
+    const disableLiveVideoTranscoding =
+      configuration?.general.disableLiveVideoTranscoding ?? false;
+
+    // must run before the sources are set below
+    useEffect(() => {
+      getPlayer()
+        ?.sourceSelector()
+        .setUnsupportedMessage(
+          disableLiveVideoTranscoding
+            ? intl.formatMessage({
+                id: "errors.live_video_transcoding_disabled",
+              })
+            : undefined
+        );
+    }, [getPlayer, disableLiveVideoTranscoding, intl]);
 
     useEffect(() => {
       const player = getPlayer();

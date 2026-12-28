@@ -114,6 +114,7 @@ func makeConfigGeneralResult() *ConfigGeneralResult {
 		TranscodeCodec:                config.GetTranscodeCodec(),
 		AvailableVideoCodecs:          manager.SupportedGeneratedVideoCodecs(),
 		TranscodeHardwareAcceleration: config.GetTranscodeHardwareAcceleration(),
+		DisableLiveVideoTranscoding:   config.GetDisableLiveVideoTranscoding(),
 		MaxTranscodeSize:              &maxTranscodeSize,
 		MaxStreamingTranscodeSize:     &maxStreamingTranscodeSize,
 		WriteImageThumbnails:          config.IsWriteImageThumbnails(),

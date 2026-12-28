@@ -12,6 +12,9 @@ export interface ISource {
   errored?: boolean;
 }
 
+// invalid source, loaded when a scene has no sources
+const EMPTY_SRC = "data:,";
+
 class SourceMenuItem extends (videojs.getComponent(
   "MenuItem"
 ) as typeof MenuItem) {
@@ -129,6 +132,9 @@ class SourceSelectorPlugin extends (videojs.getPlugin(
   // used to avoid auto-starting playback during source resolution/failover.
   private shouldAutoplay: () => boolean = () => false;
 
+  // shown when no source is playable. If unset, the default error is used.
+  private unsupportedMessage?: string;
+
   constructor(player: VideoJsPlayer) {
     super(player);
 
@@ -160,6 +166,13 @@ class SourceSelectorPlugin extends (videojs.getPlugin(
       const fullscreenToggle = controlBar.getChild("fullscreenToggle")!.el();
       controlBar.addChild(this.menu);
       controlBar.el().insertBefore(this.menu.el(), fullscreenToggle);
+    });
+
+    // every load clears the error, so raise it again each time
+    player.on("loadstart", () => {
+      if (player.currentSrc() === EMPTY_SRC) {
+        player.error(MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED);
+      }
     });
 
     player.on("loadedmetadata", () => {
@@ -201,6 +214,14 @@ class SourceSelectorPlugin extends (videojs.getPlugin(
       currentSource.errored = true;
       this.menu.markSourceErrored(currentSource);
 
+      if (
+        this.unsupportedMessage &&
+        this.selectedIndex + 1 >= this.sources.length
+      ) {
+        this.showUnsupportedMessage(this.unsupportedMessage);
+        return;
+      }
+
       // don't auto play next source if user manually selected a source
       if (this.manuallySelected) {
         return;
@@ -232,6 +253,41 @@ class SourceSelectorPlugin extends (videojs.getPlugin(
     });
   }
 
+  private async showUnsupportedMessage(message: string) {
+    const { player } = this;
+    const error = player.error();
+    const source = this.sources[this.selectedIndex];
+
+    if (source) {
+      // browsers also report failed requests as unsupported sources, so check
+      // that the file is reachable before blaming its format. Always request the
+      // direct stream, since converted streams start ffmpeg and return an empty
+      // response if the file is missing.
+      const url = new URL(source.src);
+      url.pathname = url.pathname.replace(/\/stream\.\w+$/, "/stream");
+      try {
+        const response = await fetch(url, {
+          headers: { Range: "bytes=0-0" },
+        });
+        await response.body?.cancel();
+        if (!response.ok) return;
+      } catch {
+        return;
+      }
+
+      // ignore if the source or error has changed in the meantime
+      if (player.isDisposed() || player.error() !== error) return;
+    }
+
+    // audio may still be playing if only the video format is unsupported
+    player.pause();
+    player.error(message);
+  }
+
+  setUnsupportedMessage(message?: string) {
+    this.unsupportedMessage = message;
+  }
+
   setSources(sources: ISource[]) {
     const cleanupTracks = this.cleanupTextTracks.splice(0);
     for (const track of cleanupTracks) {
@@ -246,6 +302,13 @@ class SourceSelectorPlugin extends (videojs.getPlugin(
     }
 
     this.sources = sources;
+
+    if (sources.length === 0) {
+      // src(undefined) would keep the previous source
+      this.player.src({ src: EMPTY_SRC, type: "video/mp4" });
+      return;
+    }
+
     this.player.src(sources[0]);
   }
 

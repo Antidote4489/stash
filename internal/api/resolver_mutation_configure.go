@@ -327,6 +327,11 @@ func (r *mutationResolver) ConfigureGeneral(ctx context.Context, input ConfigGen
 	r.setConfigInt(config.SpriteScreenshotSize, input.SpriteScreenshotSize)
 
 	r.setConfigBool(config.TranscodeHardwareAcceleration, input.TranscodeHardwareAcceleration)
+	if input.DisableLiveVideoTranscoding != nil && *input.DisableLiveVideoTranscoding != c.GetDisableLiveVideoTranscoding() {
+		c.SetBool(config.DisableLiveVideoTranscoding, *input.DisableLiveVideoTranscoding)
+		// stop any running HLS/DASH transcodes
+		refreshStreamManager = true
+	}
 	if input.MaxTranscodeSize != nil {
 		c.SetString(config.MaxTranscodeSize, input.MaxTranscodeSize.String())
 	}

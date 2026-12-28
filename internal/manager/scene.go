@@ -164,6 +164,16 @@ func GetSceneStreamPaths(scene *models.Scene, directStreamURL *url.URL, maxStrea
 		endpoints = append(endpoints, makeStreamEndpoint(mkvEndpointType, ""))
 	}
 
+	// only offer streams that copy the video, at its original resolution
+	if config.GetInstance().GetDisableLiveVideoTranscoding() {
+		for _, t := range []endpointType{mp4EndpointType, webmEndpointType} {
+			if ffmpeg.CanCopyVideo(pf.VideoCodec, t.mimeType, true) {
+				endpoints = append(endpoints, makeStreamEndpoint(t, ""))
+			}
+		}
+		return endpoints, nil
+	}
+
 	mp4Streams := []*SceneStreamEndpoint{}
 	webmStreams := []*SceneStreamEndpoint{}
 	hlsStreams := []*SceneStreamEndpoint{}

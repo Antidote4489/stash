@@ -111,6 +111,7 @@ const (
 	PreviewCodec                  = "preview_codec"
 	TranscodeCodec                = "transcode_codec"
 	TranscodeHardwareAcceleration = "ffmpeg.hardware_acceleration"
+	DisableLiveVideoTranscoding   = "disable_live_video_transcoding"
 
 	SequentialScanning        = "sequential_scanning"
 	SequentialScanningDefault = false
@@ -1161,6 +1162,12 @@ func getGeneratedVideoCodec(v string) models.GeneratedVideoCodec {
 
 func (i *Config) GetTranscodeHardwareAcceleration() bool {
 	return i.getBool(TranscodeHardwareAcceleration)
+}
+
+// GetDisableLiveVideoTranscoding returns true if video must not be re-encoded
+// while streaming. Audio may still be converted.
+func (i *Config) GetDisableLiveVideoTranscoding() bool {
+	return i.getBool(DisableLiveVideoTranscoding)
 }
 
 // GetMaxMarkerPreviewDuration returns the ceiling in seconds applied to

@@ -127,6 +127,8 @@ input ConfigGeneralInput {
   transcodeCodec: GeneratedVideoCodec
   "Transcode Hardware Acceleration"
   transcodeHardwareAcceleration: Boolean
+  "If true, video is never re-encoded while streaming. Audio is still converted when needed"
+  disableLiveVideoTranscoding: Boolean
   "Max generated transcode size"
   maxTranscodeSize: StreamingResolutionEnum
   "Max streaming transcode size"
@@ -277,6 +279,8 @@ type ConfigGeneralResult {
   availableVideoCodecs: [GeneratedVideoCodec!]!
   "Transcode Hardware Acceleration"
   transcodeHardwareAcceleration: Boolean!
+  "If true, video is never re-encoded while streaming. Audio is still converted when needed"
+  disableLiveVideoTranscoding: Boolean!
   "Max generated transcode size"
   maxTranscodeSize: StreamingResolutionEnum
   "Max streaming transcode size"

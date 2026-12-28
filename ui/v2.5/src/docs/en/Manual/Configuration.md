@@ -123,6 +123,12 @@ Setting this to `0` indicates there is no maximum.
 
 Hardware accelerated live transcoding can be enabled by setting the `FFmpeg hardware encoding` setting. Stash outputs the supported hardware encoders to the log file on startup at the Info log level. If a given hardware encoder is not supported, it's error message is logged to the Debug log level for debugging purposes.
 
+## Disabling live video transcoding
+
+Enable the `Disable live video transcoding` setting to prevent Stash from re-encoding video while streaming. Scenes are then streamed directly from the original file or, if one exists, the generated transcode. If only the audio is unsupported, it is still converted while the video is copied unchanged. If the browser cannot play the video format, the player shows an error instead.
+
+HLS and DASH streams always re-encode video, so they are unavailable while this setting is enabled, as are reduced streaming resolutions. Safari only uses direct, HLS and DASH streams, so audio conversion is not available there. Generating transcodes is not affected.
+
 ## HLS/DASH streaming
 
 To stream using HLS (such as on Apple devices) or DASH, the Cache path must be set. This directory is used to store temporary files during the live-transcoding process. The Cache path can be set in the System settings page. 

@@ -149,6 +149,36 @@ type TranscodeOptions struct {
 	StartTime  float64
 }
 
+// ErrLiveVideoTranscodingDisabled is returned when a stream would need its video re-encoded while that is disabled.
+var ErrLiveVideoTranscodingDisabled = errors.New("live video transcoding is disabled")
+
+// CanCopyVideo returns true if video in the given codec (as reported by ffprobe)
+// is copied, rather than re-encoded, when streamed as the given mime type.
+// With video transcoding disabled, there is no fallback to a widely supported
+// codec, so everything that the container can hold is copied.
+func CanCopyVideo(videoCodec string, mimeType string, transcodingDisabled bool) bool {
+	switch mimeType {
+	case MimeMp4Video:
+		switch videoCodec {
+		case H264:
+			return true
+		case H265, Hevc, Vp9, Av1:
+			return transcodingDisabled
+		}
+	case MimeWebmVideo:
+		switch videoCodec {
+		case Vp8, Vp9:
+			return true
+		case Av1:
+			return transcodingDisabled
+		}
+	case MimeMkvVideo:
+		// only used for files that are mkv already
+		return true
+	}
+	return false
+}
+
 func (o TranscodeOptions) FileGetCodec(sm *StreamManager, maxTranscodeSize int) (codec VideoCodec) {
 	needsResize := false
 
@@ -160,25 +190,23 @@ func (o TranscodeOptions) FileGetCodec(sm *StreamManager, maxTranscodeSize int) 
 		}
 	}
 
+	// mkv streams are never resized
+	if (!needsResize || o.StreamType.MimeType == MimeMkvVideo) &&
+		CanCopyVideo(o.VideoFile.VideoCodec, o.StreamType.MimeType, sm.config.GetDisableLiveVideoTranscoding()) {
+		return VideoCodecCopy
+	}
+
 	switch o.StreamType.MimeType {
 	case MimeMp4Video:
-		if !needsResize && o.VideoFile.VideoCodec == H264 {
-			return VideoCodecCopy
-		}
 		codec = VideoCodecLibX264
 		if hwcodec := sm.encoder.hwCodecMP4Compatible(); hwcodec != nil && sm.config.GetTranscodeHardwareAcceleration() {
 			codec = *hwcodec
 		}
 	case MimeWebmVideo:
-		if !needsResize && (o.VideoFile.VideoCodec == Vp8 || o.VideoFile.VideoCodec == Vp9) {
-			return VideoCodecCopy
-		}
 		codec = VideoCodecVP9
 		if hwcodec := sm.encoder.hwCodecWEBMCompatible(); hwcodec != nil && sm.config.GetTranscodeHardwareAcceleration() {
 			codec = *hwcodec
 		}
-	case MimeMkvVideo:
-		codec = VideoCodecCopy
 	}
 
 	return codec
@@ -188,6 +216,10 @@ func (o TranscodeOptions) makeStreamArgs(sm *StreamManager) Args {
 	maxTranscodeSize := sm.config.GetMaxStreamingTranscodeSize().GetMaxResolution()
 	if o.Resolution != "" {
 		maxTranscodeSize = models.StreamingResolutionEnum(o.Resolution).GetMaxResolution()
+	}
+	if sm.config.GetDisableLiveVideoTranscoding() {
+		// resizing requires re-encoding
+		maxTranscodeSize = 0
 	}
 	extraInputArgs := sm.config.GetLiveTranscodeInputArgs()
 	extraOutputArgs := sm.config.GetLiveTranscodeOutputArgs()
@@ -217,6 +249,12 @@ func (o TranscodeOptions) makeStreamArgs(sm *StreamManager) Args {
 
 	args = append(args, o.StreamType.Args(codec, videoFilter, videoOnly)...)
 
+	isHevc := o.VideoFile.VideoCodec == Hevc || o.VideoFile.VideoCodec == H265
+	if codec == VideoCodecCopy && isHevc && o.StreamType.MimeType == MimeMp4Video {
+		// Apple players reject ffmpeg's default hev1 tag
+		args = append(args, "-tag:v", "hvc1")
+	}
+
 	args = append(args, extraOutputArgs...)
 
 	args = args.Output("pipe:")
@@ -225,6 +263,11 @@ func (o TranscodeOptions) makeStreamArgs(sm *StreamManager) Args {
 }
 
 func (sm *StreamManager) ServeTranscode(w http.ResponseWriter, r *http.Request, options TranscodeOptions) {
+	if sm.config.GetDisableLiveVideoTranscoding() && !CanCopyVideo(options.VideoFile.VideoCodec, options.StreamType.MimeType, true) {
+		http.Error(w, ErrLiveVideoTranscodingDisabled.Error(), http.StatusForbidden)
+		return
+	}
+
 	streamRequestCtx := NewStreamRequestContext(w, r)
 	lockCtx := sm.lockManager.ReadLock(streamRequestCtx, options.VideoFile.Path)
 

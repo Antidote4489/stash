@@ -63,11 +63,16 @@ func (rs sceneRoutes) Routes() chi.Router {
 		r.Get("/stream.mp4", rs.StreamMp4)
 		r.Get("/stream.webm", rs.StreamWebM)
 		r.Get("/stream.mkv", rs.StreamMKV)
-		r.Get("/stream.m3u8", rs.StreamHLS)
-		r.Get("/stream.m3u8/{segment}.ts", rs.StreamHLSSegment)
-		r.Get("/stream.mpd", rs.StreamDASH)
-		r.Get("/stream.mpd/{segment}_v.webm", rs.StreamDASHVideoSegment)
-		r.Get("/stream.mpd/{segment}_a.webm", rs.StreamDASHAudioSegment)
+		r.Group(func(r chi.Router) {
+			// HLS and DASH always re-encode the video
+			r.Use(requireLiveVideoTranscoding)
+
+			r.Get("/stream.m3u8", rs.StreamHLS)
+			r.Get("/stream.m3u8/{segment}.ts", rs.StreamHLSSegment)
+			r.Get("/stream.mpd", rs.StreamDASH)
+			r.Get("/stream.mpd/{segment}_v.webm", rs.StreamDASHVideoSegment)
+			r.Get("/stream.mpd/{segment}_a.webm", rs.StreamDASHAudioSegment)
+		})
 
 		r.Get("/screenshot", rs.Screenshot)
 		r.Get("/preview", rs.Preview)
@@ -88,6 +93,17 @@ func (rs sceneRoutes) Routes() chi.Router {
 	r.Get("/{sceneHash}_sprite.jpg", rs.VttSprite)
 
 	return r
+}
+
+// requireLiveVideoTranscoding rejects requests when live video transcoding is disabled.
+func requireLiveVideoTranscoding(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if config.GetInstance().GetDisableLiveVideoTranscoding() {
+			http.Error(w, ffmpeg.ErrLiveVideoTranscodingDisabled.Error(), http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (rs sceneRoutes) StreamDirect(w http.ResponseWriter, r *http.Request) {

@@ -366,6 +366,8 @@
       "database": "Database",
       "db_path_head": "Database path",
       "directory_locations_to_your_content": "Directory locations to your content",
+      "disable_live_video_transcoding_desc": "Never re-encode video while streaming. Audio is still converted when needed. Scenes with a video format that the browser cannot play will show an error instead.",
+      "disable_live_video_transcoding_head": "Disable live video transcoding",
       "excluded_image_gallery_patterns_desc": "Regexps of image and gallery files/paths to exclude from Scan and add to Clean tasks.",
       "excluded_image_gallery_patterns_head": "Excluded image/gallery patterns",
       "excluded_video_patterns_desc": "Regexps of video files/paths to exclude from Scan and add to Clean tasks.",
@@ -1225,6 +1227,7 @@
     "invalid_javascript_string": "Invalid javascript code: {error}",
     "invalid_json_string": "Invalid JSON string: {error}",
     "lazy_component_error_help": "If you recently upgraded Stash, please reload the page or clear your browser cache.",
+    "live_video_transcoding_disabled": "This video's format is not supported by your browser, and live video transcoding is disabled.",
     "loading_type": "Error loading {type}",
     "something_went_wrong": "Something went wrong."
   },

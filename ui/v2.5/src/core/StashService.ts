@@ -2763,6 +2763,8 @@ export const useConfigureGeneral = () =>
         ...scraperMutationImpactedQueries,
         ...pluginMutationImpactedQueries,
       ]);
+      // available streams depend on the transcoding settings
+      evictTypeFields(cache, { Scene: ["sceneStreams"] });
     },
   });
 

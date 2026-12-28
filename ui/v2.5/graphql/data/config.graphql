@@ -31,6 +31,7 @@ fragment ConfigGeneralData on ConfigGeneralResult {
   maxMarkerPreviewDuration
   defaultMarkerPreviewDuration
   transcodeHardwareAcceleration
+  disableLiveVideoTranscoding
   maxTranscodeSize
   transcodeSkipCodecs
   maxStreamingTranscodeSize
