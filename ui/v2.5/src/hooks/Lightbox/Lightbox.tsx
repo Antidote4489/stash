@@ -202,15 +202,13 @@ export const LightboxComponent: React.FC<IProps> = ({
 
   const [zoom, setZoom] = useState(1);
 
+  // returns the zoom that was actually applied
   function updateZoom(v: number) {
-    if (v < MIN_ZOOM) {
-      setZoom(MIN_ZOOM);
-    } else if (Math.abs(v - 1) < ZOOM_NONE_EPSILON) {
-      // "snap to 1" effect: if new zoom is close to 1, set to 1
-      setZoom(1);
-    } else {
-      setZoom(v);
-    }
+    let newZoom = Math.max(v, MIN_ZOOM);
+    // "snap to 1" effect: if new zoom is close to 1, set to 1
+    if (Math.abs(newZoom - 1) < ZOOM_NONE_EPSILON) newZoom = 1;
+    setZoom(newZoom);
+    return newZoom;
   }
 
   const [resetPosition, setResetPosition] = useState(false);

@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from "react";
+import { flushSync } from "react-dom";
+import useResizeObserver from "@react-hook/resize-observer";
 import * as GQL from "src/core/generated-graphql";
 
 const ZOOM_STEP = 1.1;
@@ -8,6 +10,9 @@ const SCROLL_GROUP_EXIT_THRESHOLD = 4;
 const SCROLL_INFINITE_THRESHOLD = 10;
 const SCROLL_PAN_STEP = 75;
 const SCROLL_PAN_FACTOR = 2;
+const CLICK_ZOOM = 2;
+// pointer movement (in px) beyond which a press is a drag and not a click
+const DRAG_THRESHOLD = 5;
 const CLASSNAME = "Lightbox";
 const CLASSNAME_CAROUSEL = `${CLASSNAME}-carousel`;
 const CLASSNAME_IMAGE = `${CLASSNAME_CAROUSEL}-image`;
@@ -50,6 +55,21 @@ function calculateDefaultZoom(
   return newZoom;
 }
 
+interface IPoint {
+  x: number;
+  y: number;
+}
+
+// State at the start of a drag/pinch. Movement is always calculated relative to
+// this, and it is replaced whenever a finger is added or removed.
+interface IGesture {
+  mid: IPoint;
+  distance: number;
+  position: IPoint;
+  zoom: number;
+  center: IPoint;
+}
+
 interface IProps {
   src: string;
   width: number;
@@ -67,7 +87,8 @@ interface IProps {
   current: boolean;
   // set to true to align image with bottom instead of top
   alignBottom?: boolean;
-  setZoom: (v: number) => void;
+  // returns the zoom that was actually applied
+  setZoom: (v: number) => number;
   debouncedScrollReset: () => void;
   onLeft: () => void;
   onRight: () => void;
@@ -95,7 +116,6 @@ export const LightboxImage: React.FC<IProps> = ({
   isVideo,
 }) => {
   const [defaultZoom, setDefaultZoom] = useState(1);
-  const [moving, setMoving] = useState(false);
   const [positionX, setPositionX] = useState(0);
   const [positionY, setPositionY] = useState(0);
   const [imageWidth, setImageWidth] = useState(width);
@@ -104,41 +124,39 @@ export const LightboxImage: React.FC<IProps> = ({
   const [boxHeight, setBoxHeight] = useState(0);
   const dimensionsProvided = width > 0 && height > 0;
 
-  const mouseDownEvent = useRef<MouseEvent>();
   const resetPositionRef = useRef(resetPosition);
 
-  const container = React.createRef<HTMLDivElement>();
-  const startPoints = useRef<number[]>([0, 0]);
-  const pointerCache = useRef<React.PointerEvent[]>([]);
-  const prevDiff = useRef<number | undefined>();
+  const container = useRef<HTMLDivElement>(null);
+  const wrapper = useRef<HTMLDivElement>(null);
+  const pointers = useRef(new Map<number, IPoint>());
+  const gesture = useRef<IGesture>();
+  const pointerType = useRef("mouse");
+  const dragged = useRef(false);
 
   const scrollAttempts = useRef(0);
 
-  useEffect(() => {
+  const measureBox = useCallback(() => {
     const box = container.current;
     if (box) {
       setBoxWidth(box.offsetWidth);
       setBoxHeight(box.offsetHeight);
     }
+  }, []);
 
-    function toggleVideoPlay() {
-      if (container.current) {
-        const openVideo = container.current.getElementsByTagName("video");
-        if (openVideo.length > 0) {
-          const rect = openVideo[0].getBoundingClientRect();
-          if (Math.abs(rect.x) < document.body.clientWidth / 2) {
-            openVideo[0].play();
-          } else {
-            openVideo[0].pause();
-          }
-        }
-      }
+  useEffect(measureBox, [measureBox]);
+  useResizeObserver(container, measureBox);
+
+  useEffect(() => {
+    const video = container.current?.querySelector("video");
+    if (!video) return;
+
+    if (current) {
+      // rejects if navigated away before playback starts
+      video.play().catch(() => {});
+    } else {
+      video.pause();
     }
-
-    setTimeout(() => {
-      toggleVideoPlay();
-    }, 250);
-  }, [container]);
+  }, [current]);
 
   useEffect(() => {
     if (dimensionsProvided) {
@@ -417,125 +435,158 @@ export const LightboxImage: React.FC<IProps> = ({
     debouncedScrollReset();
   }
 
-  function onImageMouseOver(ev: React.MouseEvent) {
-    if (!moving) return;
-
-    if (!ev.buttons) {
-      setMoving(false);
-      return;
-    }
-
-    const posX = ev.pageX - startPoints.current[0];
-    const posY = ev.pageY - startPoints.current[1];
-    startPoints.current = [ev.pageX, ev.pageY];
-
-    setPositionX(positionX + posX);
-    setPositionY(positionY + posY);
+  function getCenter(): IPoint {
+    const rect = wrapper.current!.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
   }
 
-  function onImageMouseDown(ev: React.MouseEvent) {
-    startPoints.current = [ev.pageX, ev.pageY];
-    setMoving(true);
-
-    mouseDownEvent.current = ev.nativeEvent;
+  function getPointers() {
+    const [a, b] = [...pointers.current.values()];
+    if (!b) return { mid: a, distance: 0 };
+    return {
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      distance: Math.hypot(a.x - b.x, a.y - b.y),
+    };
   }
 
-  function onImageMouseUp(ev: React.MouseEvent) {
-    if (ev.button !== 0) return;
-
-    if (
-      !mouseDownEvent.current ||
-      ev.timeStamp - mouseDownEvent.current.timeStamp > 200
-    ) {
-      // not a click - ignore
-      return;
-    }
-
-    // must be a click
-    if (
-      ev.pageX !== startPoints.current[0] ||
-      ev.pageY !== startPoints.current[1]
-    ) {
-      return;
-    }
-
-    if (ev.nativeEvent.offsetX >= (ev.target as HTMLElement).offsetWidth / 2) {
-      onRight();
-    } else {
-      onLeft();
-    }
+  function startGesture() {
+    gesture.current = pointers.current.size
+      ? {
+          ...getPointers(),
+          position: { x: positionX, y: positionY },
+          zoom,
+          center: getCenter(),
+        }
+      : undefined;
   }
 
-  function onTouchStart(ev: React.TouchEvent) {
-    ev.preventDefault();
-    if (ev.touches.length === 1) {
-      startPoints.current = [ev.touches[0].pageX, ev.touches[0].pageY];
-      setMoving(true);
-    }
-  }
-
-  function onTouchMove(ev: React.TouchEvent) {
-    if (!moving) return;
-
-    if (ev.touches.length === 1) {
-      const posX = ev.touches[0].pageX - startPoints.current[0];
-      const posY = ev.touches[0].pageY - startPoints.current[1];
-      startPoints.current = [ev.touches[0].pageX, ev.touches[0].pageY];
-
-      setPositionX(positionX + posX);
-      setPositionY(positionY + posY);
-    }
+  // zooms and moves so that the image point at start.mid ends up at mid
+  function transformFrom(
+    start: Omit<IGesture, "distance">,
+    mid: IPoint,
+    newZoom: number
+  ) {
+    const ratio = newZoom === start.zoom ? 1 : setZoom(newZoom) / start.zoom;
+    setPositionX(
+      start.position.x +
+        (mid.x - start.mid.x) +
+        (start.mid.x - start.center.x) * (1 - ratio)
+    );
+    setPositionY(
+      start.position.y +
+        (mid.y - start.mid.y) +
+        (start.mid.y - start.center.y) * (1 - ratio)
+    );
   }
 
   function onPointerDown(ev: React.PointerEvent) {
-    // replace pointer event with the same id, if applicable
-    pointerCache.current = pointerCache.current.filter(
-      (e) => e.pointerId !== ev.pointerId
-    );
+    if (ev.button !== 0 || !current) return;
 
-    pointerCache.current.push(ev);
-    prevDiff.current = undefined;
-  }
-
-  function onPointerUp(ev: React.PointerEvent) {
-    for (let i = 0; i < pointerCache.current.length; i++) {
-      if (pointerCache.current[i].pointerId === ev.pointerId) {
-        pointerCache.current.splice(i, 1);
-        break;
-      }
+    if (pointers.current.size === 0) {
+      dragged.current = false;
+    } else {
+      // multi-touch is never a click
+      dragged.current = true;
     }
+    pointerType.current = ev.pointerType;
+
+    // capture on the target so that the resulting click keeps its target
+    (ev.target as Element).setPointerCapture(ev.pointerId);
+    pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    startGesture();
   }
 
   function onPointerMove(ev: React.PointerEvent) {
-    // find the event in the cache
-    const cachedIndex = pointerCache.current.findIndex(
-      (c) => c.pointerId === ev.pointerId
+    const start = gesture.current;
+    if (!start || !pointers.current.has(ev.pointerId)) return;
+
+    pointers.current.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+
+    const { mid, distance } = getPointers();
+    if (Math.hypot(mid.x - start.mid.x, mid.y - start.mid.y) > DRAG_THRESHOLD) {
+      dragged.current = true;
+    }
+
+    // render immediately - otherwise lifting a finger may start the next gesture
+    // from an outdated position
+    flushSync(() =>
+      transformFrom(
+        start,
+        mid,
+        start.distance ? (start.zoom * distance) / start.distance : start.zoom
+      )
     );
-    if (cachedIndex !== -1) {
-      pointerCache.current[cachedIndex] = ev;
+  }
+
+  function onPointerEnd(ev: React.PointerEvent) {
+    // restart from the remaining finger, so that the image doesn't jump
+    if (pointers.current.delete(ev.pointerId)) startGesture();
+  }
+
+  function getClickZone(clientX: number) {
+    const rect = wrapper.current!.getBoundingClientRect();
+
+    if (pointerType.current !== "mouse") {
+      return clientX < rect.x + rect.width / 2 ? "left" : "right";
     }
 
-    // compare the difference between the two pointers
-    if (pointerCache.current.length === 2) {
-      const ev1 = pointerCache.current[0];
-      const ev2 = pointerCache.current[1];
-      const diffX = Math.abs(ev1.clientX - ev2.clientX);
-      const diffY = Math.abs(ev1.clientY - ev2.clientY);
-      const diff = Math.sqrt(diffX ** 2 + diffY ** 2);
+    // use the visible part of the image, since it may extend offscreen
+    const left = Math.max(rect.left, 0);
+    const right = Math.min(rect.right, window.innerWidth);
+    const fraction = (clientX - left) / (right - left);
+    if (fraction < 1 / 3) return "left";
+    if (fraction > 2 / 3) return "right";
+    return "middle";
+  }
 
-      if (prevDiff.current !== undefined) {
-        const diffDiff = diff - prevDiff.current;
-        const factor = (Math.abs(diffDiff) / 20) * 0.1 + 1;
+  function onImageHover(ev: React.PointerEvent<HTMLElement>) {
+    if (ev.pointerType !== "mouse" || ev.buttons) return;
 
-        if (diffDiff > 0) {
-          setZoom(zoom * factor);
-        } else if (diffDiff < 0) {
-          setZoom((zoom * 1) / factor);
+    pointerType.current = ev.pointerType;
+    const zoomCursor = zoom === 1 ? "zoom-in" : "zoom-out";
+    ev.currentTarget.style.cursor =
+      getClickZone(ev.clientX) === "middle" ? zoomCursor : "";
+  }
+
+  function onImageClick(ev: React.MouseEvent) {
+    if (dragged.current) return;
+
+    switch (getClickZone(ev.clientX)) {
+      case "left":
+        onLeft();
+        break;
+      case "right":
+        onRight();
+        break;
+      case "middle": {
+        if (!current) return;
+
+        if (zoom !== 1) {
+          setZoom(1);
+          const [x, y] = calculateInitialPosition(defaultZoom);
+          setPositionX(x);
+          setPositionY(y);
+          return;
         }
-      }
 
-      prevDiff.current = diff;
+        const mid = { x: ev.clientX, y: ev.clientY };
+        transformFrom(
+          {
+            mid,
+            position: { x: positionX, y: positionY },
+            zoom,
+            center: getCenter(),
+          },
+          mid,
+          CLICK_ZOOM
+        );
+      }
     }
+  }
+
+  function onContainerClick(ev: React.MouseEvent) {
+    // clicking the background closes the lightbox - dragging it shouldn't
+    if (dragged.current) ev.stopPropagation();
   }
 
   const ImageView = isVideo ? "video" : "img";
@@ -545,6 +596,11 @@ export const LightboxImage: React.FC<IProps> = ({
       ref={container}
       className={`${CLASSNAME_IMAGE}`}
       onWheel={(e) => onContainerScroll(e)}
+      onClick={onContainerClick}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerEnd}
+      onPointerCancel={onPointerEnd}
     >
       {defaultZoom ? (
         /* The transform is applied to this wrapper rather than the <img>
@@ -552,6 +608,7 @@ export const LightboxImage: React.FC<IProps> = ({
            an <img> with very large intrinsic dimensions distorts the
            image's aspect ratio. See #5087. */
         <div
+          ref={wrapper}
           className={`${CLASSNAME_IMAGE}-wrapper`}
           style={{
             transform: `translate(${positionX}px, ${positionY}px) scale(${
@@ -566,16 +623,9 @@ export const LightboxImage: React.FC<IProps> = ({
             src={src}
             alt=""
             draggable={false}
-            style={{ touchAction: "none" }}
             onWheel={current ? (e) => onImageScroll(e) : undefined}
-            onMouseDown={onImageMouseDown}
-            onMouseUp={onImageMouseUp}
-            onMouseMove={onImageMouseOver}
-            onTouchStart={onTouchStart}
-            onTouchMove={onTouchMove}
-            onPointerDown={onPointerDown}
-            onPointerUp={onPointerUp}
-            onPointerMove={onPointerMove}
+            onClick={onImageClick}
+            onPointerMove={onImageHover}
           />
         </div>
       ) : undefined}
